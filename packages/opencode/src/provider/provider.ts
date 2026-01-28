@@ -27,6 +27,40 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { createOpenRouter, type LanguageModelV2 } from "@openrouter/ai-sdk-provider"
 import { createOpenaiCompatible as createGitHubCopilotOpenAICompatible } from "./sdk/openai-compatible/src"
 
+function extractAuthCredential(headers?: HeadersInit): string | undefined {
+  if (!headers) return undefined
+
+  const normalized: Record<string, string | undefined> = {}
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      normalized[key.toLowerCase()] = value
+    })
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      normalized[String(key).toLowerCase()] = String(value)
+    }
+  } else {
+    for (const [key, value] of Object.entries(headers)) {
+      normalized[String(key).toLowerCase()] = typeof value === "string" ? value : String(value)
+    }
+  }
+
+  const authHeader = normalized["authorization"]
+  if (authHeader) {
+    const trimmed = authHeader.trim()
+    if (trimmed.toLowerCase().startsWith("bearer ")) return trimmed.slice(7)
+    if (trimmed.toLowerCase().startsWith("token ")) return trimmed.slice(6)
+    return trimmed
+  }
+
+  return (
+    normalized["x-api-key"] ??
+    normalized["api-key"] ??
+    normalized["x-azure-api-key"] ??
+    normalized["x-goog-api-key"]
+  )
+}
+
 export namespace Provider {
   const log = Log.create({ service: "provider" })
 
@@ -793,9 +827,11 @@ export namespace Provider {
 
         // Capture rate limit headers from response
         try {
-          const rateLimitInfo = RateLimit.parseHeaders(response.headers, model.providerID)
+          const credential = extractAuthCredential(opts.headers ?? options["headers"])
+          const accountID = RateLimit.hashAccountID(credential)
+          const rateLimitInfo = RateLimit.parseHeaders(response.headers, model.providerID, accountID)
           if (rateLimitInfo) {
-            RateLimit.setLatest(model.providerID, rateLimitInfo)
+            RateLimit.setLatest(model.providerID, rateLimitInfo, accountID)
           }
         } catch {
           // Ignore errors parsing rate limit headers

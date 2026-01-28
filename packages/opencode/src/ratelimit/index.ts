@@ -12,6 +12,7 @@ export namespace RateLimit {
 
   export const Info = z.object({
     providerID: z.string(),
+    accountID: z.string().optional(),
     // Legacy fields for backwards compatibility
     remainingRequests: z.number().optional(),
     limitRequests: z.number().optional(),
@@ -31,6 +32,7 @@ export namespace RateLimit {
       "ratelimit.update",
       z.object({
         providerID: z.string(),
+        accountID: z.string().optional(),
         info: Info,
       }),
     ),
@@ -50,6 +52,7 @@ export namespace RateLimit {
   export function parseHeaders(
     headers: Record<string, string | undefined> | Headers | undefined,
     providerID: string,
+    accountID?: string,
   ): Info | undefined {
     if (!headers) return undefined
 
@@ -65,7 +68,7 @@ export namespace RateLimit {
       }
     }
 
-    const info: Info = { providerID, requestLimits: [], tokenLimits: [] }
+    const info: Info = { providerID, accountID, requestLimits: [], tokenLimits: [] }
 
     // Helper to parse a window's limits
     const parseWindow = (
@@ -151,27 +154,30 @@ export namespace RateLimit {
     return undefined
   }
 
-  export function get(providerID: string): Info | undefined {
-    return state().data[providerID]
+  export function get(providerID: string, accountID?: string): Info | undefined {
+    return state().data[key(providerID, accountID)]
   }
 
   /**
    * Store the latest rate limit info from a fetch response.
    * This is called from the provider's fetch wrapper.
    */
-  export function setLatest(providerID: string, info: Info): void {
+  export function setLatest(providerID: string, info: Info, accountID?: string): void {
     const s = state()
+    const scopeKey = key(providerID, accountID ?? info.accountID)
 
     const infoWithTimestamp: Info = {
       ...info,
+      accountID: accountID ?? info.accountID,
       updatedAt: Date.now(),
     }
 
-    s.data[providerID] = infoWithTimestamp
+    s.data[scopeKey] = infoWithTimestamp
 
     // Publish update event so UI can show progress bar
     Bus.publish(Event.Update, {
       providerID,
+      accountID: infoWithTimestamp.accountID,
       info: infoWithTimestamp,
     })
   }
@@ -181,5 +187,16 @@ export namespace RateLimit {
    */
   export function getAll(): Record<string, Info> {
     return { ...state().data }
+  }
+
+  export function key(providerID: string, accountID?: string): string {
+    return accountID ? `${providerID}:${accountID}` : providerID
+  }
+
+  export function hashAccountID(credential?: string): string | undefined {
+    if (!credential || credential.length < 8) return undefined
+    const suffix = credential.slice(-4)
+    const hash = Bun.hash(credential).toString(16).slice(0, 8)
+    return `${hash}_${suffix}`
   }
 }

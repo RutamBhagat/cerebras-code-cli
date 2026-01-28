@@ -35,8 +35,8 @@ import { Session as SessionApi } from "@/session"
 import { SessionStatus } from "@/session/status"
 
 // Rate limit state
-let isInRetryState = false
 let rateLimitHandlerRegistered = false
+const retryStateBySession = new Map<string, boolean>()
 // Track rate limit hits per session for paywall modal
 const sessionRateLimitCounts = new Map<string, number>()
 import { TuiEvent } from "./event"
@@ -719,12 +719,13 @@ function App() {
     rateLimitHandlerRegistered = true
     
     event.on(SessionStatus.Event.Status.type, (evt) => {
-      const { status } = evt.properties
-      const wasInRetry = isInRetryState
-      isInRetryState = status.type === "retry"
+      const { status, sessionID } = evt.properties
+      const wasInRetry = retryStateBySession.get(sessionID) ?? false
+      const isInRetry = status.type === "retry"
+      retryStateBySession.set(sessionID, isInRetry)
       
       // Show toast when first entering retry
-      if (isInRetryState && !wasInRetry) {
+      if (isInRetry && !wasInRetry && route.data.type === "session" && route.data.sessionID === sessionID) {
         // Get persisted values from KV store (defaults: count=0, nextAt=1)
         const rateLimitCount = kv.get("rateLimitCount", 0) + 1
         const nextPayGoSuggestionAt = kv.get("nextPayGoSuggestionAt", 1)
@@ -743,7 +744,8 @@ function App() {
 
   // Listen for Ctrl+G during rate limit to open game, Ctrl+U for upgrade
   useKeyboard((evt) => {
-    if (isInRetryState) {
+    const activeSessionID = route.data.type === "session" ? route.data.sessionID : undefined
+    if (activeSessionID && retryStateBySession.get(activeSessionID)) {
       if (evt.name === "g" && evt.ctrl) {
         // Diet Coke game
         open("https://diet-coke.netlify.app/")

@@ -256,9 +256,20 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
 
       // Handle ratelimit.update separately since it's not in generated SDK types yet
       if ((event.type as string) === "ratelimit.update") {
-        const props = event.properties as unknown as { providerID?: string; info?: RateLimit.Info }
+        const props = event.properties as unknown as {
+          providerID?: string
+          accountID?: string
+          info?: RateLimit.Info
+        }
         if (props.providerID && props.info) {
-          setStore("ratelimit", props.providerID, props.info)
+          const scopeKey = RateLimit.key(props.providerID, props.accountID ?? props.info.accountID)
+          setStore("ratelimit", scopeKey, props.info)
+          if (props.accountID ?? props.info.accountID) {
+            setStore("ratelimit", RateLimit.key(props.providerID), {
+              ...props.info,
+              accountID: undefined,
+            })
+          }
         }
       }
     })

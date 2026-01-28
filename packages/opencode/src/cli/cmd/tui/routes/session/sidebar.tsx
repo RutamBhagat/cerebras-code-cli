@@ -12,6 +12,7 @@ import { useKeybind } from "../../context/keybind"
 import { useDirectory } from "../../context/directory"
 import { useDialog } from "../../ui/dialog"
 import { DialogRateLimit } from "../../component/dialog-rate-limit"
+import { RateLimit } from "@/ratelimit"
 
 // Threshold for low cache hit rate warning
 const LOW_CACHE_HIT_THRESHOLD = 40
@@ -286,7 +287,12 @@ export function Sidebar(props: { sessionID: string }) {
   const rateLimitInfo = createMemo(() => {
     const currentModel = local.model.current()
     if (!currentModel?.providerID) return undefined
-    return sync.data.ratelimit[currentModel.providerID]
+    const provider = sync.data.provider.find((x) => x.id === currentModel.providerID)
+    const accountID = RateLimit.hashAccountID(provider?.key)
+    const scopedKey = RateLimit.key(currentModel.providerID, accountID)
+    const scopedInfo = sync.data.ratelimit[scopedKey]
+    if (scopedInfo) return scopedInfo
+    return sync.data.ratelimit[RateLimit.key(currentModel.providerID)]
   })
 
   // Determine API key tier based on rate limits
@@ -471,6 +477,11 @@ export function Sidebar(props: { sessionID: string }) {
                   <text fg={theme.text}>
                     <b>Rate Limits</b>
                   </text>
+                  <Show when={rateLimitInfo() && !rateLimitInfo()!.accountID}>
+                    <text fg={theme.textMuted}>
+                      [Provider-level]
+                    </text>
+                  </Show>
                   <Show when={apiTier()}>
                     <text style={{ fg: apiTier()!.color }}>
                       [{apiTier()!.name}]
